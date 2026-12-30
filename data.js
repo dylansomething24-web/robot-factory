@@ -29,7 +29,7 @@ const GRADES = [
   { name: 'Standard', cost: 2, val: 2.15, time: 1.3, tools: 2 },
 ];
 const MAKE_TIME = 1.5;     // making a part by hand takes 1.5x its install time
-const SELL_PART = 0.8, SELL_MAT = 0.75; // selling spares back
+const SELL_PART = 0.6, SELL_MAT = 0.75; // selling spares back (parts sell for less than their materials cost, so make-and-sell never prints money)
 
 const BOTS = {
   clean: { name: 'Cleaning bot', slots: 'FMP',   base: 30, rep: 0,   cap: 30, season: [1.2, 1, 0.9, 0.9] },

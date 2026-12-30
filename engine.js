@@ -5,6 +5,12 @@ const D = typeof require != 'undefined' ? require('./data.js') : root.D;
 const { DAY, SEASON, YEAR, PARTS, GRADES, BOTS, MATS, UPGRADES } = D;
 const SAVE_V = 1;
 const keys = o => Object.keys(o);
+// guards: every action checks its inputs, so a bad tap can never break the save
+const isMat = m => Object.prototype.hasOwnProperty.call(MATS, m), isPart = p => Object.prototype.hasOwnProperty.call(PARTS, p);
+const isGrade = g => Number.isInteger(g) && g >= 0 && g < GRADES.length, isBot = b => Object.prototype.hasOwnProperty.call(BOTS, b);
+const isStep = s => s === 'X' || isPart(s);
+const count = n => { n = Math.floor(+n); return Number.isFinite(n) && n >= 1 ? n : 0; };
+const okPrice = p => typeof p === 'number' && Number.isFinite(p) && p >= 1;
 
 function rng(S) { let a = (S.rng = (S.rng + 0x6D2B79F5) | 0); a = Math.imul(a ^ (a >>> 15), a | 1); a ^= a + Math.imul(a ^ (a >>> 7), a | 61); return ((a ^ (a >>> 14)) >>> 0) / 4294967296; }
 
@@ -60,7 +66,8 @@ function stepTime(S, s, g, by) {
 
 // ---------- materials and parts
 function buyMat(S, m, n = 1) {
-  n = Math.min(n, D.MAT_BIN - matCount(S));
+  if (!isMat(m) || !count(n)) return 'Nothing to buy.';
+  n = Math.min(count(n), D.MAT_BIN - matCount(S));
   if (n <= 0) return 'The bin is full (holds ' + D.MAT_BIN + ').';
   let cost = 0; for (let i = 0; i < n; i++) { cost += matPrice(S, m); S.heat[m]++; }
   cost = Math.round(cost * 100) / 100;
@@ -68,11 +75,14 @@ function buyMat(S, m, n = 1) {
   S.cash -= cost; S.mats[m] += n; S.st.spend += cost; return '';
 }
 function sellMat(S, m, n = 1) {
-  n = Math.min(n, S.mats[m]); if (n <= 0) return 'None to sell.';
+  if (!isMat(m)) return 'None to sell.';
+  n = Math.min(count(n), S.mats[m]); if (n <= 0) return 'None to sell.';
   const got = Math.round(MATS[m].price * MATS[m].season[seasonOf(S)] * D.SELL_MAT * n * 100) / 100;
   S.mats[m] -= n; S.cash += got; S.st.earn += got; return '';
 }
 function buyPart(S, p, g = 0, n = 1) {
+  if (!isPart(p) || !isGrade(g) || !count(n)) return 'Nothing to buy.';
+  n = count(n);
   if (!gradeOK(S, g)) return GRADES[g].name + ' parts need Tools level ' + GRADES[g].tools + '.';
   if (partCount(S) + n > shelfCap(S)) return 'The parts shelf is full (holds ' + shelfCap(S) + ').';
   const cost = partPrice(p, g) * n;
@@ -80,11 +90,13 @@ function buyPart(S, p, g = 0, n = 1) {
   S.cash -= cost; S.parts[p + g] += n; S.st.spend += cost; S.st.bought += n; return '';
 }
 function sellPart(S, p, g = 0) {
+  if (!isPart(p) || !isGrade(g)) return 'None to sell.';
   if (S.parts[p + g] <= 0) return 'None to sell.';
   S.parts[p + g]--; const got = Math.round(partPrice(p, g) * D.SELL_PART); S.cash += got; S.st.earn += got; return '';
 }
 function matsFor(p, g) { const o = {}; for (const m in PARTS[p].mat) o[m] = PARTS[p].mat[m] * GRADES[g].cost; return o; }
 function makePart(S, p, g = 0) {
+  if (!isPart(p) || !isGrade(g)) return 'Can’t make that.';
   if (!canMakePart(S, p)) return 'Part-making can’t make ' + PARTS[p].name + 's yet.';
   if (!gradeOK(S, g)) return GRADES[g].name + ' parts need Tools level ' + GRADES[g].tools + '.';
   if (youBusy(S)) return 'Your hands are busy. Wait for the step you’re doing to finish.';
@@ -108,7 +120,10 @@ function missing(S, bp, grades) {
   return out;
 }
 const missingCost = (S, bp, grades) => missing(S, bp, grades).reduce((a, x) => a + partPrice(x.p, x.g) * x.n, 0);
+function cleanGrades(bp, grades) { const g = {}; for (const s of BOTS[bp].slots) g[s] = isGrade(grades && grades[s]) ? grades[s] : 0; return g; }
 function startRobot(S, slot, bp, grades = {}, orderId = null) {
+  if (!Number.isInteger(slot) || slot < 0 || !isBot(bp)) return 'That bench spot is busy.';
+  grades = cleanGrades(bp, grades);
   if (slot >= slots(S) || S.bench[slot]) return 'That bench spot is busy.';
   if (!unlocked(S, bp)) return BOTS[bp].helper ? 'Buy the Helper bay first.' : 'Needs reputation ' + BOTS[bp].rep + '.';
   const o = orderId != null ? S.taken.find(x => x.id === orderId) : null;
@@ -121,6 +136,8 @@ function startRobot(S, slot, bp, grades = {}, orderId = null) {
   return '';
 }
 function buyMissingAndStart(S, slot, bp, grades = {}, orderId = null) {
+  if (!Number.isInteger(slot) || slot < 0 || !isBot(bp)) return 'That bench spot is busy.';
+  grades = cleanGrades(bp, grades);
   const o = orderId != null ? S.taken.find(x => x.id === orderId) : null;
   if (!(o && o.supplied)) {
     const miss = missing(S, bp, grades), cost = miss.reduce((a, x) => a + partPrice(x.p, x.g) * x.n, 0), n = miss.reduce((a, x) => a + x.n, 0);
@@ -162,6 +179,7 @@ const helperSpeed = g => { const v = Object.values(g); return 1 + 0.5 * v.filter
 function keepHelper(S, doneId, step) {
   const i = S.done.findIndex(x => x.id === doneId); if (i < 0) return 'That robot is gone.';
   const r = S.done[i]; if (!BOTS[r.bp].helper) return 'Only helper robots can work your steps.';
+  if (!isStep(step)) return 'Pick a step for it.';
   if (S.helpers.length >= bays(S)) return 'No free helper room. Buy the next Helper bay level, or sell a helper.';
   S.done.splice(i, 1);
   S.helpers.push({ id: r.id, sp: helperSpeed(r.g), step, retrain: 0, g: r.g, value: r.value, busy: null });
@@ -170,6 +188,7 @@ function keepHelper(S, doneId, step) {
 }
 function retrain(S, hid, step) {
   const h = S.helpers.find(x => x.id === hid); if (!h) return 'No such helper.';
+  if (!isStep(step)) return 'Pick a step for it.';
   if (h.step === step) return 'It already works that step.';
   freeHelper(S, h); h.step = step; h.retrain = D.RETRAIN; return '';
 }
@@ -190,13 +209,14 @@ const stepName = s => s === 'X' ? 'Test' : PARTS[s].name;
 // ---------- market
 function sellTime(S, bp, value, price, extra = 0) {
   const m = price / value - 1;
-  if (m < 0) return 0;
   const over = S.sold[bp] + S.listed.filter(l => l.bp === bp).length + extra >= capNow(S, bp);
-  return D.sellDays(m) * (over ? D.OVER_CAP : 1) * (1 - D.REP_SPEED(S.rep));
+  if (m < 0 && !over) return 0; // under value sells right away, while this season still has buyers for it
+  return D.sellDays(Math.max(0, m)) * (over ? D.OVER_CAP : 1) * (1 - D.REP_SPEED(S.rep));
 }
 function list(S, doneId, price) {
   const i = S.done.findIndex(x => x.id === doneId); if (i < 0) return 'That robot is gone.';
-  const r = S.done[i]; price = Math.max(1, Math.round(price));
+  if (!okPrice(price)) return 'Set a price of $1 or more.';
+  const r = S.done[i]; price = Math.round(price);
   if (BOTS[r.bp].helper) return 'Helpers are sold from Build, not the market.';
   const days = sellTime(S, r.bp, r.value, price, 0);
   if (days === 0) { S.done.splice(i, 1); sold(S, r.bp, price, true); return ''; }
@@ -207,7 +227,8 @@ function list(S, doneId, price) {
 }
 function setPrice(S, lid, price) {
   const l = S.listed.find(x => x.id === lid); if (!l) return 'Not listed.';
-  price = Math.max(1, Math.round(price));
+  if (!okPrice(price)) return 'Set a price of $1 or more.';
+  price = Math.round(price);
   const gone = isFinite(l.total) ? l.total - l.left : 0;
   S.listed = S.listed.filter(x => x !== l);
   const days = sellTime(S, l.bp, l.value, price, 0);
@@ -289,8 +310,9 @@ function deliverDone(S, oid, doneId) {
 }
 
 // ---------- upgrades
-function nextCost(S, k) { const U = UPGRADES[k], lv = S.lv[k], idx = U.start === 0 ? lv : lv; return idx < U.cost.length ? U.cost[idx] : null; }
+function nextCost(S, k) { if (!Object.prototype.hasOwnProperty.call(UPGRADES, k)) return null; const U = UPGRADES[k], lv = S.lv[k], idx = U.start === 0 ? lv : lv; return idx < U.cost.length ? U.cost[idx] : null; }
 function upgradeBlock(S, k) {
+  if (!Object.prototype.hasOwnProperty.call(UPGRADES, k)) return 'Maxed';
   const U = UPGRADES[k], c = nextCost(S, k);
   if (c == null) return 'Maxed';
   if (U.rep && S.lv[k] === 0 && S.rep < U.rep) return 'Opens at reputation ' + U.rep;
@@ -399,7 +421,9 @@ function numbers(S) {
 
 // ---------- save
 function pack(S) { const o = {}; for (const k in S) if (k[0] !== '_') o[k] = S[k]; return JSON.stringify(o); }
-function unpack(txt) { const S = JSON.parse(txt); if (!S || S.v !== SAVE_V) throw new Error('old save'); while (S.bench.length < slots(S)) S.bench.push(null); return S; }
+function unpack(txt) { const S = JSON.parse(txt); if (!S || S.v !== SAVE_V) throw new Error('old save'); while (S.bench.length < slots(S)) S.bench.push(null);
+  for (const l of S.listed) { if (l.left == null) l.left = Infinity; if (l.total == null) l.total = Infinity; } // "never sells" saves as null
+  return S; }
 
 const G = { newGame, tick, day, yearDay, seasonOf, slots, handSpeed, shelfCap, marketCap, bays, quality, partCount, matCount, gradeOK, canMakePart, unlocked, capNow, youBusy,
   value, partPrice, matPrice, stepTime, buyMat, sellMat, buyPart, sellPart, makePart, cancelMaking, matsFor, missing, missingCost, startRobot, buyMissingAndStart, cancelRobot, startStep,
