@@ -1,6 +1,6 @@
 // Robot Factory screen: picture, tabs, touch and saving. The rules live in engine.js.
 {
-const $ = i => document.getElementById(i), VERSION = 'Early version 1', KEY = 'robotfactory-save';
+const $ = i => document.getElementById(i), VERSION = 'Early version 2', KEY = 'robotfactory-save';
 const esc = x => String(x).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const money = v => '$' + (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : (Math.round(v * 100) / 100).toString().replace(/\.(\d)$/, '.$10'));
 const days = d => !isFinite(d) ? 'never' : d < 1 ? 'under a day' : d < 1.5 ? 'about 1 day' : 'about ' + Math.round(d) + ' days';
@@ -61,6 +61,7 @@ function marker(x, y, i, lvl) { return '<g data-a="warn" data-x="' + i + '" styl
 let W = [];
 function picture() {
   W = G.warnings(S);
+  if (G.inW(S)) return workshopPicture();
   const o = ['<g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M8 182 V62 L180 16 L352 62 V182"/><path d="M0 182 H360" stroke-width="1.4"/></g>'];
   const lab = (x, y, t) => '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="10" fill="rgba(255,255,255,.75)">' + esc(t) + '</text>';
   // order board on the wall
@@ -107,17 +108,70 @@ function picture() {
   return o.join('');
 }
 
+// the Workshop: a line of stations, one per step, plus extras; robots move down the line
+function workshopPicture() {
+  const o = ['<g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M6 182 V58 L46 40 V58 L86 40 V58 L126 40 V58 L166 40 V58 L206 40 V58 L246 40 V58 L286 40 V58 L326 40 V58 L354 46 V182"/><path d="M0 182 H360" stroke-width="1.4"/></g>'];
+  const lab = (x, y, t, sz = 10) => '<text x="' + x + '" y="' + y + '" text-anchor="middle" font-size="' + sz + '" fill="rgba(255,255,255,.75)">' + esc(t) + '</text>';
+  const mark = (at, x, y) => { const i = W.findIndex(w => w.at === at); if (i >= 0) o.push(marker(x, y, i, W[i].lvl)); };
+  // order board and parts shelf on the left wall
+  o.push('<g data-a="go" data-x="orders" style="cursor:pointer"><rect x="16" y="70" width="52" height="36" fill="rgba(11,50,102,.6)" stroke="#fff" stroke-width="1.5"/>');
+  S.orders.slice(0, 4).forEach((x, i) => o.push('<rect x="' + (21 + i * 12) + '" y="75" width="9" height="11" fill="' + (x.supplied ? '#ff7a1a' : '#fff') + '"/>'));
+  S.taken.slice(0, 4).forEach((x, i) => o.push('<rect x="' + (21 + i * 12) + '" y="90" width="9" height="11" fill="#7fe0a8"/>'));
+  o.push(lab(42, 66, 'Orders') + '</g>'); mark('orders', 68, 72);
+  const fill = Math.min(1, G.partCount(S) / G.shelfCap(S));
+  o.push('<g data-a="go" data-x="supplies" style="cursor:pointer"><g fill="none" stroke="#fff" stroke-width="1.5"><rect x="16" y="124" width="52" height="56"/><path d="M16 142 H68 M16 161 H68"/></g>');
+  for (let i = 0; i < Math.round(fill * 9); i++) o.push('<rect x="' + (20 + (i % 3) * 16) + '" y="' + (129 + Math.floor(i / 3) * 19) + '" width="12" height="10" fill="rgba(255,255,255,.85)"/>');
+  o.push(lab(42, 120, 'Parts ' + G.partCount(S) + '/' + G.shelfCap(S)) + '</g>');
+  // part bench and salvage table on the back wall
+  const mh = S.helpers.find(h => h.step === 'make');
+  o.push('<g data-a="go" data-x="supplies" style="cursor:pointer"><g fill="none" stroke="#fff" stroke-width="1.5"><rect x="92" y="72" width="44" height="7"/><path d="M96 79 V90 M132 79 V90"/></g>');
+  const mk0 = S.making || (mh && mh.busy); if (mk0) o.push('<rect x="92" y="82" width="' + (44 * (1 - mk0.left / mk0.total)).toFixed(1) + '" height="3" fill="#ff7a1a"/>');
+  if (mh) o.push(botArt(126, 70, 'helper', ['F', 'M', 'P', 'T', 'B'], .5));
+  o.push(lab(114, 100, 'Make parts', 9) + '</g>');
+  if (mh) mark('helper' + mh.id, 142, 66);
+  if (S.lv2.salvage >= 1) {
+    const T = S.salv.table;
+    o.push('<g data-a="go" data-x="supplies" style="cursor:pointer"><g fill="none" stroke="#fff" stroke-width="1.5"><rect x="190" y="72" width="48" height="7"/><path d="M194 79 V90 M234 79 V90"/>' + (T || S.salv.owned.length ? '<path d="M200 72 L206 62 L214 68 L222 60 L228 72" stroke-dasharray="3 2"/>' : '') + '</g>');
+    if (T) o.push('<rect x="190" y="82" width="' + (48 * (1 - T.left / T.total)).toFixed(1) + '" height="3" fill="#ff7a1a"/>');
+    o.push(lab(214, 100, 'Salvage' + (S.salv.owned.length ? ' +' + S.salv.owned.length : ''), 9) + '</g>'); mark('salvage', 244, 66);
+  }
+  // the line
+  const st = G.stations(S), x0 = 80, x1 = 288, w = (x1 - x0) / st.length;
+  o.push('<path d="M' + x0 + ' 156 H' + x1 + '" stroke="#fff" stroke-width="1" stroke-dasharray="4 3"/>');
+  let youAt = null;
+  st.forEach((s, i) => {
+    const cx = x0 + w * (i + .5);
+    o.push('<g data-a="go" data-x="build" style="cursor:pointer"><g fill="none" stroke="#fff" stroke-width="1.6"><path d="M' + (cx - w / 2 + 2) + ' 152 H' + (cx + w / 2 - 2) + ' M' + (cx - w / 2 + 5) + ' 152 V180 M' + (cx + w / 2 - 5) + ' 152 V180"/></g>');
+    const r = S.bench.find(r => r.st === i);
+    if (r) { o.push(botArt(cx, 150, r.bp, r.steps.slice(0, r.cur), Math.min(.85, w / 26))); if (r.by) { o.push('<rect x="' + (cx - w / 2 + 3) + '" y="162" width="' + ((w - 6) * (1 - r.left / r.total)).toFixed(1) + '" height="4" fill="#ff7a1a"/>'); if (r.by === 'you') youAt = cx; } if (r.need) o.push('<text x="' + (cx + w / 2 - 3) + '" y="146" text-anchor="end" font-size="12" fill="#ffd166">…</text>'); }
+    o.push(lab(cx, 190, s === 'X' ? '✓' : s, 9) + '</g>');
+    mark('st' + i, cx, 113);
+  });
+  // helpers stand over the first station of their step
+  const seen = {};
+  S.helpers.filter(h => h.step !== 'make').forEach(h => { const i = st.indexOf(h.step); if (i < 0) return; const k = seen[h.step] = (seen[h.step] || 0) + 1; const cx = x0 + w * (i + .5) + (k - 1) * 8; o.push('<g data-a="go" data-x="build" style="cursor:pointer">' + botArt(cx, 172, 'helper', ['F', 'M', 'P', 'T', 'B'], .4) + (h.retrain ? lab(cx, 158, '…', 9) : '') + '</g>'); });
+  // market window
+  const cap = G.marketCap(S), rh = Math.min(15, 96 / cap);
+  o.push('<g data-a="go" data-x="market" style="cursor:pointer"><rect x="298" y="70" width="46" height="' + (12 + cap * rh).toFixed(1) + '" fill="none" stroke="#fff" stroke-width="1.5"/>');
+  for (let i = 0; i < cap; i++) { const l = S.listed[i]; o.push('<path d="M302 ' + (80 + i * rh).toFixed(1) + ' H340" stroke="#fff" stroke-width="1"/>'); if (l) o.push(botArt(321, 79 + i * rh, l.bp, B[l.bp].slots + 'X', Math.min(.45, rh / 32))); }
+  o.push(lab(321, 66, 'Market ' + S.listed.length + '/' + cap) + '</g>'); mark('market', 344, 72);
+  mark('top', 180, 30); mark('helperbay', 180, 50);
+  o.push(person(youAt != null ? youAt - Math.max(10, w / 2) : 74, 180, youAt != null));
+  return o.join('');
+}
+
 // ---------- tabs
 const TABS = [['build', 'Build'], ['orders', 'Orders'], ['market', 'Market'], ['supplies', 'Supplies'], ['upgrades', 'Upgrades']];
-const dot = t => ({ build: W.some(w => /^bench|helper/.test(w.at) && w.lvl > 1), orders: S.orders.some(o => o.supplied) || W.some(w => w.at === 'orders'), market: W.some(w => w.at === 'market' && w.lvl > 1), supplies: false, upgrades: Object.keys(D.UPGRADES).some(k => G.nextCost(S, k) != null && !G.upgradeBlock(S, k) && S.cash >= G.nextCost(S, k) + 150) || (G.maxed(S) && !S.moved) })[t];
+const upKeys = () => G.inW(S) ? Object.keys(D.WORKSHOP.up) : Object.keys(D.UPGRADES);
+const dot = t => ({ build: W.some(w => /^bench|helper|^st/.test(w.at) && w.lvl > 1), orders: S.orders.some(o => o.supplied) || W.some(w => w.at === 'orders'), market: W.some(w => w.at === 'market' && w.lvl > 1), supplies: false, upgrades: upKeys().some(k => G.nextCost(S, k) != null && !G.upgradeBlock(S, k) && S.cash >= G.nextCost(S, k) + 150) || (G.maxed(S) && !(G.inW(S) ? S.moved2 : S.moved)) })[t];
 function nav() { return TABS.map(([k, n]) => '<button data-a="tab" data-x="' + k + '" class="' + (tab === k ? 'on' : '') + '" aria-pressed="' + (tab === k) + '">' + n + (dot(k) ? '<i></i>' : '') + '</button>').join(''); }
 
 const lvDots = (lv, max = 3) => '<span class="lv">' + [1, 2, 3].slice(0, max).map(i => '<i class="' + (i <= lv ? 'on' : '') + '"></i>').join('') + '</span>';
 function gradeOf(g) { const v = Object.values(g); return v.every(x => x >= 1) ? 'standard' : v.some(x => x >= 1) ? 'mixed' : 'cheap'; }
 
 function buildTab() {
+  if (G.inW(S)) return workshopBuild();
   const o = [];
-  if (S.moved) o.push('<div class="card"><h3>You bought the Workshop</h3><p class="dim">The Workshop stage is the next build. Your garage keeps running until then.</p></div>');
   if (S.t < 300 && !S.st.built && !S.st0.built && !S.log.some(l => /finished/.test(l.txt))) o.push('<div class="card"><h3>How it works</h3><p class="dim">Start a robot, then tap to start each step. You can only do one step at a time, so while one runs, check Orders and Market. Finished robots go to an order (reputation) or the market (money). The slowest step sets your pace.</p></div>');
   for (let i = 0; i < G.slots(S); i++) o.push(benchCard(i));
   if (S.making) o.push('<div class="card" data-k="mk"><div class="row sb"><h3>Making a ' + P[S.making.p].name + '</h3><span class="dim">' + secs(S.making.left) + '</span></div><div class="bar"><i style="width:' + (100 * (1 - S.making.left / S.making.total)).toFixed(1) + '%"></i></div><div class="row"><button class="ghost" data-a="cancelMake">Cancel (materials back)</button></div></div>');
@@ -139,10 +193,16 @@ function benchCard(i) {
       o.push('<button class="go" data-a="step" data-x="' + i + '"' + (busy ? ' disabled' : '') + '>Start ' + G.stepName(s) + ' (' + secs(t) + ')</button>' + (busy ? '<p class="dim">Your hands are busy with another step.</p>' : '') + (h && h.retrain ? '<p class="dim">Your ' + G.stepName(s) + ' helper is retraining, so this one is yours for now.</p>' : ''));
     }
     o.push('<div class="row"><button class="ghost" data-a="cancel" data-x="' + i + '">' + (r.supplied ? 'Stop (parts go back to the customer)' : 'Cancel (parts back)') + '</button></div>');
-  } else {
+  } else o.push(startPicker(i, title + ': start a robot'));
+  o.push('</div>'); return o.join('');
+}
+// pick a robot, its order and part grades, then start it (Garage bench i, or 'w' for the Workshop line)
+function startPicker(i, heading) {
+  const o = [];
+  {
     const c = sel[i] || (sel[i] = { bp: 'clean', g: {}, order: null });
-    const bps = Object.keys(B).filter(b => !B[b].helper || S.lv.helper >= 1);
-    o.push('<h3>' + title + ': start a robot</h3>');
+    const bps = Object.keys(B).filter(b => (!B[b].helper || S.lv.helper >= 1) && (B[b].stage || 0) <= (S.stage || 0) + 1);
+    o.push('<h3>' + heading + '</h3>');
     o.push('<div class="pick">' + bps.map(b => { const ok = G.unlocked(S, b); return '<button data-a="pickbp" data-x="' + i + '" data-y="' + b + '" class="' + (c.bp === b ? 'on' : '') + '"' + (ok ? '' : ' disabled') + '>' + B[b].name + (ok ? '' : ' · rep ' + B[b].rep) + '</button>'; }).join('') + '</div>');
     const fits = S.taken.filter(x => x.bp === c.bp && x.left - S.bench.filter(r => r && r.order === x.id).length > 0);
     if (c.order != null && !fits.some(x => x.id === c.order)) c.order = null;
@@ -150,6 +210,8 @@ function benchCard(i) {
     if (!B[c.bp].helper) o.push('<label class="row"><span class="dim">For</span><select data-c="pickorder" data-x="' + i + '"><option value=""' + (c.order == null ? ' selected' : '') + '>The market</option>' + fits.map(x => '<option value="' + x.id + '"' + (c.order === x.id ? ' selected' : '') + '>Order: ' + x.left + ' left, ' + money(x.price) + ' each' + (x.supplied ? ' (their parts)' : '') + (x.grade ? ', standard' : '') + '</option>').join('') + '</select></label>');
     const ord = c.order != null && S.taken.find(x => x.id === c.order);
     if (ord && ord.grade) for (const s of B[c.bp].slots) c.g[s] = Math.max(c.g[s] || 0, ord.grade);
+    if (B[c.bp].minGrade) for (const s of B[c.bp].slots) c.g[s] = Math.max(c.g[s] || 0, B[c.bp].minGrade);
+    if (!G.unlocked(S, c.bp)) { o.push('<p class="dim">' + (B[c.bp].stage > (S.stage || 0) ? 'Comes with the Workshop.' : 'Opens at reputation ' + B[c.bp].rep + '.') + '</p>'); return o.join(''); }
     if (S.lv.tools >= 2) o.push('<div class="pick">' + [...B[c.bp].slots].map(s => '<button data-a="grade" data-x="' + i + '" data-y="' + s + '" class="' + ((c.g[s] || 0) ? 'on' : '') + '">' + P[s].name + ((c.g[s] || 0) ? ' ★' : '') + '</button>').join('') + '</div><p class="dim">Tap a part for standard grade (★): worth more, slower to install.</p>');
     const g = {}; for (const s of B[c.bp].slots) g[s] = c.g[s] || 0;
     const val = G.value(c.bp, g, B[c.bp].helper ? 1 : G.quality(S));
@@ -158,16 +220,46 @@ function benchCard(i) {
       const miss = G.missing(S, c.bp, g), cost = G.missingCost(S, c.bp, g);
       o.push('<p class="dim">' + [...B[c.bp].slots].map(s => P[s].name + (g[s] ? '★' : '') + ' ' + (S.parts[s + g[s]] > 0 ? '✓' : '')).join(' · ') + '</p>');
       o.push('<p>' + (B[c.bp].helper ? 'Helper speed ×' + G.helperSpeed(g).toFixed(2) + ' (better parts, faster helper)' : 'Worth about ' + money(val)) + '</p>');
-      o.push(miss.length ? '<button class="go" data-a="start" data-x="' + i + '"' + (S.cash < cost ? ' disabled' : '') + '>Buy missing parts (' + money(cost) + ') and start</button>' + (S.cash < cost ? '<p class="bad">Not enough money for the missing parts.</p>' : '') : '<button class="go" data-a="start" data-x="' + i + '">Start with parts on hand</button>');
+      const lineFull = i === 'w' && G.freeStation(S, 'F') < 0;
+      o.push(miss.length ? '<button class="go" data-a="start" data-x="' + i + '"' + (S.cash < cost || lineFull ? ' disabled' : '') + '>Buy missing parts (' + money(cost) + ') and start</button>' + (S.cash < cost ? '<p class="bad">Not enough money for the missing parts.</p>' : '') : '<button class="go" data-a="start" data-x="' + i + '"' + (lineFull ? ' disabled' : '') + '>Start with parts on hand</button>');
+      if (lineFull) o.push('<p class="dim">The Frame station is busy. Start the next robot when it moves on.</p>');
+      if (B[c.bp].minGrade) o.push('<p class="dim">' + B[c.bp].name + 's always use standard parts.</p>');
     }
   }
-  o.push('</div>'); return o.join('');
+  return o.join('');
+}
+function workshopBuild() {
+  const o = [];
+  if (S.moved2) o.push('<div class="card"><h3>You bought the Small Factory</h3><p class="dim">The Small Factory is the next build. Your workshop keeps running until then.</p></div>');
+  if (!S.wSeen) o.push('<div class="card" data-k="wintro"><h3>Welcome to the Workshop</h3><p class="dim">Everything came with you. Robots now move down a line of stations, one per step, so several are built at once. Tap any step no helper covers. Build a helper for every step: that’s what the Small Factory needs, and it’s how the line ends up running itself.</p><div class="row"><button class="ghost" data-a="wseen">Got it</button></div></div>');
+  o.push('<div class="card" data-k="wstart">' + startPicker('w', 'Start a robot on the line') + '</div>');
+  const st = G.stations(S);
+  for (const r of S.bench) {
+    const ord = r.order != null && S.taken.find(x => x.id === r.order), s = r.steps[r.cur];
+    const h = S.helpers.find(h => h.step === s);
+    const c = ['<div class="card" data-k="r' + r.id + '"><div class="row sb"><h3>' + B[r.bp].name + '</h3><span class="badge ' + (ord ? 'good' : 'ok') + '">' + (ord ? 'For an order' + (ord.supplied ? ', their parts' : '') : B[r.bp].helper ? 'Helper for you' : 'For the market') + '</span></div>'];
+    c.push('<div class="chain">' + r.steps.map((x, k) => { const hh = S.helpers.find(h => h.step === x); const cls = k < r.cur ? 'done' : k === r.cur ? 'cur' : ''; const wd = k === r.cur && r.by ? (100 * (1 - r.left / r.total)).toFixed(1) : 0; return '<span class="chip ' + cls + (hh ? ' help' : '') + '">' + G.stepName(x) + (x !== 'X' && r.g[x] ? '★' : '') + (wd ? '<b style="width:' + wd + '%"></b>' : '') + '</span>'; }).join('') + '</div>');
+    if (r.need) c.push('<p class="hot">Waiting for a free ' + G.stepName(s) + ' station' + (st.filter(x => x === s).length < 2 ? '. An extra ' + G.stepName(s) + ' station (Stations upgrade) would clear this.' : '.') + '</p>');
+    else if (r.by) c.push('<p class="dim">' + (r.by === 'you' ? 'You’re doing the ' : 'A helper is doing the ') + G.stepName(s) + ' step: ' + secs(r.left) + ' left.</p>');
+    else if (h && !h.retrain) c.push('<p class="dim">A helper will pick up the ' + G.stepName(s) + ' step as soon as it’s free.</p>');
+    else { const busy = G.youBusy(S), t = G.stepTime(S, s, r.g[s] || 0, 'you'); c.push('<button class="go" data-a="wstep" data-x="' + r.id + '"' + (busy ? ' disabled' : '') + '>Start ' + G.stepName(s) + ' (' + secs(t) + ')</button>' + (busy ? '<p class="dim">Your hands are busy with another step.</p>' : '')); }
+    c.push('<div class="row"><button class="ghost" data-a="wcancel" data-x="' + r.id + '">' + (r.supplied ? 'Stop (parts go back to the customer)' : 'Cancel (parts back)') + '</button></div></div>');
+    o.push(c.join(''));
+  }
+  if (S.making) o.push('<div class="card" data-k="mk"><div class="row sb"><h3>Making a ' + P[S.making.p].name + '</h3><span class="dim">' + secs(S.making.left) + '</span></div><div class="bar"><i style="width:' + (100 * (1 - S.making.left / S.making.total)).toFixed(1) + '%"></i></div><div class="row"><button class="ghost" data-a="cancelMake">Cancel (materials back)</button></div></div>');
+  o.push(helperCard());
+  if (S.extra.length) {
+    const steps = D.ORDER.split('').concat('X');
+    o.push('<div class="card" data-k="extra"><h3>Extra stations</h3><p class="dim">Put them on your slowest steps. You can move one while it’s empty.</p>' + S.extra.map((x, i) => '<label class="row"><span>Extra station ' + (i + 1) + '</span><select data-c="extra" data-x="' + i + '">' + steps.map(s => '<option value="' + s + '"' + (s === x ? ' selected' : '') + '>' + G.stepName(s) + '</option>').join('') + '</select></label>').join('') + '</div>');
+  }
+  o.push('<div class="card"><h3>Line</h3><p class="dim">' + st.map(s => G.stepName(s)).join(' → ').replace(/(Test).*/, '$1') + (S.extra.length ? ' · extras: ' + S.extra.map(G.stepName).join(', ') : '') + '. The slowest step sets the pace; tap Numbers to see it.</p></div>');
+  return o.join('');
 }
 function helperCard() {
   const o = ['<div class="card" data-k="helpers"><div class="row sb"><h3>Helpers</h3><span class="dim">Room for ' + G.bays(S) + '</span></div>'];
   if (!S.helpers.length) o.push('<p class="dim">Build a Helper on the bench, then give it a step. It does that step by itself, forever.</p>');
-  const steps = D.ORDER.split('').concat('X');
-  for (const h of S.helpers) o.push('<div class="row sb" data-k="h' + h.id + '"><span>Helper ×' + (h.sp * (S.lv.helper >= 2 ? 1.25 : 1)).toFixed(2) + ' on <b>' + G.stepName(h.step) + '</b>' + (h.retrain ? ' <span class="badge warn">retraining ' + Math.ceil(h.retrain / D.DAY * 10) / 10 + ' day</span>' : '') + '</span><span class="row"><select data-c="retrain" data-x="' + h.id + '" aria-label="Retrain to step">' + steps.map(s => '<option value="' + s + '"' + (s === h.step ? ' selected' : '') + '>' + G.stepName(s) + '</option>').join('') + '</select><button class="ghost" data-a="sellh" data-x="' + h.id + '">Sell ' + money(Math.round(h.value * .7)) + '</button></span></div>');
+  const steps = D.ORDER.split('').concat('X').concat(G.makeHelperOK(S) ? ['make'] : []);
+  for (const h of S.helpers) o.push('<div class="row sb" data-k="h' + h.id + '"><span>Helper ×' + (h.sp * G.hMul(S)).toFixed(2) + ' on <b>' + G.stepName(h.step) + '</b>' + (h.step === 'make' ? ' <select data-c="hpart" data-x="' + h.id + '" aria-label="Part to make">' + D.ORDER.split('').flatMap(p => [0, 1].filter(g => !g || S.lv.tools >= 2).map(g => '<option value="' + p + g + '"' + ((h.part || 'F') === p && (h.pg || 0) === g ? ' selected' : '') + '>' + P[p].name + (g ? ' ★' : '') + '</option>')).join('') + '</select>' : '') + (h.retrain ? ' <span class="badge warn">retraining ' + Math.ceil(h.retrain / D.DAY * 10) / 10 + ' day</span>' : '') + '</span><span class="row"><select data-c="retrain" data-x="' + h.id + '" aria-label="Retrain to step">' + steps.map(s => '<option value="' + s + '"' + (s === h.step ? ' selected' : '') + '>' + G.stepName(s) + '</option>').join('') + '</select><button class="ghost" data-a="sellh" data-x="' + h.id + '">Sell ' + money(Math.round(h.value * .7)) + '</button></span></div>');
   if (S.helpers.length) o.push('<p class="dim">Changing a helper’s step retrains it: one day, idle meanwhile.</p>');
   for (const r of S.done.filter(d => B[d.bp].helper)) o.push('<div class="row" data-k="d' + r.id + '"><span>New helper ×' + G.helperSpeed(r.g).toFixed(2) + ' ready.</span><select data-c="hstep" data-x="' + r.id + '" aria-label="Step">' + steps.map(s => '<option value="' + s + '"' + (s === (sel['h' + r.id] || 'B') ? ' selected' : '') + '>' + G.stepName(s) + '</option>').join('') + '</select><button class="go" data-a="keeph" data-x="' + r.id + '"' + (S.helpers.length >= G.bays(S) ? ' disabled' : '') + '>Put to work</button><button class="ghost" data-a="scrap" data-x="' + r.id + '">Take apart (parts back)</button></div>');
   o.push('</div>'); return o.join('');
@@ -182,7 +274,7 @@ function ordersTab() {
       o.push('<div class="card" data-k="t' + x.id + '"><div class="row sb"><h3>' + x.left + ' of ' + x.qty + ' ' + B[x.bp].name + (x.qty > 1 ? 's' : '') + '</h3><span class="' + (left < 1.5 ? 'hot' : 'dim') + '">' + (left < 1 ? 'Due today' : 'Due in ' + Math.ceil(left) + ' days') + '</span></div><div class="bar"><i style="width:' + Math.max(0, 100 * (1 - left / total)).toFixed(1) + '%"></i></div><p class="dim">' + money(x.price) + ' each' + (x.grade ? ' · standard parts' : '') + (x.supplied ? ' · they bring the parts' : '') + ' · on time: +' + D.BOARD.repOn + ' reputation each</p><div class="row">' + (match.length && !x.supplied ? '<button class="go" data-a="deliver" data-x="' + x.id + '" data-y="' + match[0].id + '">Deliver a finished one</button>' : '') + '<button class="ghost" data-a="drop" data-x="' + x.id + '">Drop (−' + D.BOARD.repMiss + ' reputation)</button></div></div>');
     }
   }
-  o.push('<h2>Order board</h2><p class="dim">A new order about every ' + D.BOARD.every + ' days. Ones you leave go after ' + D.BOARD.life + ' days. Missing a deadline costs ' + D.BOARD.repMiss + ' reputation; no money lost.</p>');
+  o.push('<h2>Order board</h2><p class="dim">A new order about every ' + (G.inW(S) ? D.WORKSHOP.board.every : D.BOARD.every) + ' days. Ones you leave go after ' + D.BOARD.life + ' days. Missing a deadline costs ' + D.BOARD.repMiss + ' reputation; no money lost.</p>');
   if (!S.orders.length) o.push('<p class="dim">The board is empty. A new order is coming.</p>');
   for (const x of S.orders) {
     const r = G.rating(S, x);
@@ -194,7 +286,7 @@ function ordersTab() {
 const PRESETS = [[-0.1, 'Quick sale'], [0, 'Value'], [0.1, '+10%'], [0.2, '+20%'], [0.35, '+35%'], [0.5, '+50%'], [0.75, '+75%'], [1, 'Double']];
 function marketTab() {
   const o = ['<h2>Buyers this season (' + D.SEASONS[G.seasonOf(S)] + ')</h2><div class="card"><table><thead><tr><th>Robot</th><th class="n">Sold</th><th class="n">Buyers</th><th>Note</th></tr></thead><tbody>'];
-  for (const b of D.SELLABLE) { const cap = G.capNow(S, b), n = S.sold[b] + S.listed.filter(l => l.bp === b).length; o.push('<tr><td>' + B[b].name + '</td><td class="n">' + S.sold[b] + '</td><td class="n">' + cap + '</td><td class="' + (n >= cap ? 'hot' : 'dim') + '">' + (n >= cap ? 'Out of buyers: ' + D.OVER_CAP + '× slower' : (cap - n) + ' left') + '</td></tr>'); }
+  for (const b of D.SELLABLE.filter(b => (B[b].stage || 0) <= (S.stage || 0))) { const cap = G.capNow(S, b), n = S.sold[b] + S.listed.filter(l => l.bp === b).length; o.push('<tr><td>' + B[b].name + '</td><td class="n">' + S.sold[b] + '</td><td class="n">' + cap + '</td><td class="' + (n >= cap ? 'hot' : 'dim') + '">' + (n >= cap ? 'Out of buyers: ' + D.OVER_CAP + '× slower' : (cap - n) + ' left') + '</td></tr>'); }
   o.push('</tbody></table><p class="dim">Buyers come back every season.</p></div>');
   o.push('<h2>Your shelves ' + S.listed.length + '/' + G.marketCap(S) + '</h2>');
   if (!S.listed.length) o.push('<p class="dim">Nothing listed.</p>');
@@ -213,9 +305,12 @@ function marketTab() {
 }
 
 function suppliesTab() {
-  const o = ['<h2>Materials ' + G.matCount(S) + '/' + D.MAT_BIN + '</h2><div class="card"><table><thead><tr><th>Item</th><th class="n">Have</th><th class="n">Price</th><th></th></tr></thead><tbody>'];
+  const o = [];
+  if (G.inW(S) && S.lv2.salvage >= 1) o.push(salvageCard());
+  o.push('<h2>Materials ' + G.matCount(S) + '/' + G.matBin(S) + '</h2><div class="card"><table><thead><tr><th>Item</th><th class="n">Have</th><th class="n">Price</th><th></th></tr></thead><tbody>');
   for (const m in D.MATS) { const p = G.matPrice(S, m), base = D.MATS[m].price; o.push('<tr data-k="m' + m + '"><td>' + D.MATS[m].name + '</td><td class="n">' + S.mats[m] + '</td><td class="n ' + (p > base * 1.04 ? 'hot' : p < base * .97 ? 'good' : '') + '">' + money(p) + '</td><td><div class="row"><button data-a="bm" data-x="' + m + '" data-y="1">+1</button><button data-a="bm" data-x="' + m + '" data-y="5">+5</button><button class="ghost" data-a="sm" data-x="' + m + '"' + (S.mats[m] ? '' : ' disabled') + '>Sell</button></div></td></tr>'); }
-  o.push('</tbody></table><p class="dim">Prices move with the seasons, and big buys push the price up a little for a few days. Materials never sell out.</p></div>');
+  if (S.alloy) o.push('<tr data-k="alloy"><td>Alloy (rare)</td><td class="n">' + S.alloy + '</td><td class="n">—</td><td><button class="ghost" data-a="alloy">Sell ' + money(D.SALVAGE.alloySell) + '</button></td></tr>');
+  o.push('</tbody></table><p class="dim">Prices move with the seasons, and big buys push the price up a little for a few days. Materials never sell out.' + (S.alloy ? ' Alloy is for rare parts in the Small Factory.' : '') + '</p></div>');
   o.push('<h2>Parts ' + G.partCount(S) + '/' + G.shelfCap(S) + '</h2><div class="card"><table><thead><tr><th>Part</th><th class="n">Have</th><th class="n">Buy</th><th></th></tr></thead><tbody>');
   for (const p of D.ORDER) for (let g = 0; g < GR.length; g++) {
     if (g && S.lv.tools < 2) continue;
@@ -226,9 +321,23 @@ function suppliesTab() {
   return o.join('');
 }
 
+function salvageCard() {
+  const T = S.salv, o = ['<div class="card" data-k="salv"><div class="row sb"><h3>Salvage table</h3>' + lvDots(S.lv2.salvage) + '</div>'];
+  if (T.table) { const j = G.junkOf(T.table.k); o.push('<p>Taking apart: ' + j.name + ' · ' + secs(T.table.left) + ' left</p><div class="bar"><i style="width:' + (100 * (1 - T.table.left / T.table.total)).toFixed(1) + '%"></i></div>'); }
+  else o.push('<p class="dim">' + (T.owned.length ? 'Waiting for room in the materials bin.' : 'Idle. Buy a junk lot below; the table works by itself.') + '</p>');
+  if (T.owned.length) o.push('<p class="dim">Waiting: ' + T.owned.map(k => G.junkOf(k).name).join(', ') + ' (' + T.owned.length + '/' + D.SALVAGE.queue + ')</p>');
+  o.push('<h3>Scrap yard</h3>');
+  if (!T.lots.length) o.push('<p class="dim">Nothing for sale right now. New lots come every ' + D.SALVAGE.refresh + ' days.</p>');
+  for (const l of T.lots) {
+    const j = G.junkOf(l.k), od = G.lotOdds(S, l.k);
+    o.push('<div class="card" data-k="lot' + l.id + '"><div class="row sb"><b>' + j.name + '</b><span>' + money(j.price) + '</span></div><p class="dim">' + od.units[0] + '–' + od.units[1] + ' materials, each one: ' + Object.keys(od.mix).map(m => D.MATS[m].name + ' ' + Math.round(od.mix[m] * 100) + '%').join(' · ') + '</p><p class="dim">' + Math.round(od.part * 100) + '% a working cheap part (' + [...od.from].map(p => P[p].name).join('/') + ') · ' + Math.round(od.alloy * 100) + '% one alloy · ' + secs(od.time) + ' on the table</p><div class="row"><button data-a="lot" data-x="' + l.id + '"' + (S.cash < j.price || T.owned.length >= D.SALVAGE.queue ? ' disabled' : '') + '>Buy</button></div></div>');
+  }
+  o.push('<p class="dim">About the same as buying materials in a normal season; better when material prices are high. New lots every ' + D.SALVAGE.refresh + ' days.</p></div>');
+  return o.join('');
+}
 function upgradesTab() {
+  if (G.inW(S)) return workshopUpgrades();
   const o = [];
-  if (S.moved) o.push('<div class="card"><h3>You bought the Workshop</h3><p class="dim">That’s the end of this early version. The Workshop comes in the next build.</p></div>');
   o.push('<h2>Garage upgrades</h2>');
   for (const k in D.UPGRADES) {
     const U = D.UPGRADES[k], lv = S.lv[k], c = G.nextCost(S, k), block = G.upgradeBlock(S, k);
@@ -241,6 +350,22 @@ function upgradesTab() {
   return o.join('');
 }
 
+function upCard(k, U, lv) {
+  const c = G.nextCost(S, k), block = G.upgradeBlock(S, k);
+  return '<div class="card" data-k="u' + k + '"><div class="row sb"><h3>' + U.name + '</h3>' + lvDots(lv) + '</div><p class="dim">' + (lv ? 'Now: ' + U.what[lv - 1] : 'Not built yet') + '</p>' + (c != null ? '<div class="row sb"><span>Next: ' + U.what[lv] + '</span><button class="go" data-a="up" data-x="' + k + '"' + (block || S.cash < c ? ' disabled' : '') + '>' + money(c) + '</button></div>' + (block ? '<p class="hot">' + block + '</p>' : '') : '<p class="good">Maxed</p>') + '</div>';
+}
+function workshopUpgrades() {
+  const o = [], WS = D.WORKSHOP;
+  if (S.moved2) o.push('<div class="card"><h3>You bought the Small Factory</h3><p class="dim">That’s the end of this early version. The Small Factory comes in the next build.</p></div>');
+  o.push('<h2>Workshop upgrades</h2>');
+  for (const k in WS.up) o.push(upCard(k, WS.up[k], S.lv2[k]));
+  const L = G.maxList(S);
+  o.push('<div class="card"><h3>To leave the Workshop</h3>' + L.map(x => '<p class="' + (x.ok ? 'good' : 'dim') + '">' + (x.ok ? '✓ ' : '○ ') + esc(x.txt) + (x.have != null && !x.ok ? ' (now ' + x.have + ')' : '') + '</p>').join('') + '<p class="dim">Then pay ' + money(WS.goal.move) + ' to move up to the Small Factory. Everything comes with you.</p><button class="go" data-a="move"' + (G.maxed(S) && !S.moved2 && S.cash >= WS.goal.move ? '' : ' disabled') + '>' + (S.moved2 ? 'Small Factory bought' : 'Move to the Small Factory') + '</button></div>');
+  o.push('<div class="card"><h3>From the Garage</h3><p class="dim">All six Garage upgrades came with you: hands 25% faster, build quality 1.2, standard parts, part-making for every part, helpers 25% faster.</p></div>');
+  o.push('<div class="card"><h3>Recent</h3>' + (S.log.slice(0, 8).map(l => '<p class="dim">Day ' + (l.d % D.YEAR + 1) + ': ' + esc(l.txt) + '</p>').join('') || '<p class="dim">Nothing yet.</p>') + '</div>');
+  o.push('<div class="card"><h3>Game</h3><p class="dim">' + VERSION + '. Saved on this device. Time only moves while the game is open.</p>' + (ask === 'new' ? '<p class="bad">Start over? Everything is wiped, back to the garage.</p><div class="row"><button class="go" data-a="newyes">Yes, start over</button><button class="ghost" data-a="newno">Keep playing</button></div>' : '<div class="row"><button class="ghost" data-a="new">Start a new game</button></div>') + '</div>');
+  return o.join('');
+}
 function numbersSheet() {
   const N = G.numbers(S), a = N.yesterday, t = N.today;
   const row = (n, x, y) => '<tr><td>' + n + '</td><td class="n">' + x + '</td><td class="n">' + y + '</td></tr>';
@@ -257,6 +382,7 @@ function numbersSheet() {
 function draw() {
   $('cash').textContent = money(S.cash);
   $('rep').textContent = 'Reputation ' + S.rep;
+  $('shop').setAttribute('aria-label', G.inW(S) ? 'Your workshop' : 'Your garage');
   $('day').textContent = 'Day ' + G.yearDay(S) + ' / ' + D.YEAR + ' · ' + D.SEASONS[G.seasonOf(S)];
   morphSvg($('shop'), picture());
   morph($('nav'), nav());
@@ -272,9 +398,14 @@ const A = {
   step: x => act(G.startStep(S, +x)),
   cancel: x => act(G.cancelRobot(S, +x)),
   cancelMake: () => act(G.cancelMaking(S)),
+  wstep: x => act(G.startStep(S, S.bench.findIndex(r => r && r.id === +x))),
+  wcancel: x => act(G.cancelRobot(S, S.bench.findIndex(r => r && r.id === +x))),
+  wseen: () => { S.wSeen = true; save(); },
+  lot: x => act(G.buyLot(S, +x), 'Bought. It goes on the salvage table.'),
+  alloy: () => act(G.sellAlloy(S)),
   pickbp: (x, y) => { sel[x] = { bp: y, g: {}, order: null }; },
   grade: (x, y) => { const c = sel[x]; c.g[y] = c.g[y] ? 0 : 1; },
-  start: x => { const c = sel[x]; const err = G.buyMissingAndStart(S, +x, c.bp, c.g, c.order); if (!err) { if (c.order != null) c.g = {}; c.manual = false; c.order = null; } act(err); },
+  start: x => { const c = sel[x]; const err = G.buyMissingAndStart(S, x === 'w' ? 0 : +x, c.bp, c.g, c.order); if (!err) { if (c.order != null) c.g = {}; c.manual = false; c.order = null; } act(err); },
   keeph: x => act(G.keepHelper(S, +x, sel['h' + x] || 'B')),
   scrap: x => act(G.scrapDone(S, +x), 'Taken apart. Parts are on your shelf.'),
   sellh: x => act(G.sellHelper(S, +x)),
@@ -306,6 +437,8 @@ document.addEventListener('change', e => {
   if (c === 'pickorder') { sel[x].order = el.value === '' ? null : +el.value; sel[x].manual = true; sel[x].g = {}; }
   if (c === 'retrain') act(G.retrain(S, +x, el.value), 'Retraining: one day.');
   if (c === 'hstep') sel['h' + x] = el.value;
+  if (c === 'extra') act(G.setExtra(S, +x, el.value));
+  if (c === 'hpart') act(G.setHelperPart(S, +x, el.value[0], +el.value[1]));
   draw();
 });
 $('numsb').addEventListener('click', () => { over = 'nums'; $('over').classList.add('on'); draw(); });
