@@ -46,8 +46,8 @@ const REP_SPEED = r => Math.min(0.2, r / 1000); // reputation trims up to 20% of
 const QUALITY = [1, 1.1, 1.2]; // by Tools level
 
 // order board
-const BOARD = { size: 3, every: 3, life: 10, repOn: 3, repMiss: 6 };
-const RESCUE = { cash: 120, fee: 30, qty: 2, due: 6 };
+const BOARD = { size: 3, every: 3, life: 10, repOn: 3, repMiss: 6, dueBase: 3, dueEach: 2 }; // deadline = dueBase + dueEach per robot, in days
+const RESCUE = { cash: 60, worth: 150, fee: 30, qty: 2, due: 6 }; // comes when cash < $60 (not one robot's parts) AND everything you own < $150
 
 // Garage upgrades: lv starts at 1 (0 for part-making and helper). cost[i] = price of level i+1 (null = start)
 const UPGRADES = {
@@ -59,7 +59,7 @@ const UPGRADES = {
   helper: { name: 'Helper bay',     cost: [200, 300, 500], start: 0, needs: 'make', what: ['Helper blueprint, room for one helper', 'Helpers work 25% faster', 'Room for a second helper'] },
 };
 const SHELF = [6, 12, 24], MARKET = [2, 3, 5];
-const GARAGE = { rep: 100, helpers: 2, move: 2000 };
+const GARAGE = { rep: 250, helpers: 2, move: 2000 };
 const RETRAIN = DAY;       // retraining a helper takes one game day
 
 const api = { DAY, YEAR, SEASON, SEASONS, TEST, MATS, MAT_BIN, PARTS, ORDER, GRADES, MAKE_TIME, SELL_PART, SELL_MAT, BOTS, SELLABLE, sellDays, OVER_CAP, REP_SPEED, QUALITY, BOARD, RESCUE, UPGRADES, SHELF, MARKET, GARAGE, RETRAIN };

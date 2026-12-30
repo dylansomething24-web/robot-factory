@@ -252,7 +252,7 @@ function postOrder(S, rescue = false) {
   const grade = S.lv.tools >= 2 && rng(S) < 0.3 ? 1 : 0;
   const g = {}; for (const s of BOTS[bp].slots) g[s] = grade;
   const price = Math.round(value(bp, g, 1) * (0.9 + rng(S) * 0.1) * (big ? 1.1 : 1));
-  S.orders.push({ id, bp, qty, grade, price, due: 4 + qty * 3, age: 0, supplied: false, big });
+  S.orders.push({ id, bp, qty, grade, price, due: D.BOARD.dueBase + qty * D.BOARD.dueEach, age: 0, supplied: false, big });
 }
 function handSecs(S, bp, g = 0, from = 0) {
   const helperSteps = S.helpers.filter(h => !h.retrain).map(h => h.step);
@@ -382,8 +382,17 @@ function newDay(S) {
   if (day(S) >= S.nextOrder) { if (S.orders.filter(o => !o.supplied).length < D.BOARD.size) postOrder(S); S.nextOrder = day(S) + D.BOARD.every; }
   if (struggling(S) && !S.orders.some(o => o.supplied) && !S.taken.some(o => o.supplied)) { postOrder(S, true); ev(S, 'A customer offers a job with their own parts. See Orders.', 'sig'); }
 }
-// slowing down and struggling, not only broke: low cash and nothing on the market
-const struggling = S => S.cash < D.RESCUE.cash && S.listed.length === 0;
+// counts money AND things: cash, parts, materials, finished and listed robots, and robots on the bench
+function worth(S) {
+  let w = S.cash + partsValue(S) + keys(S.mats).reduce((a, m) => a + S.mats[m] * matPrice(S, m), 0);
+  for (const r of S.done) if (!BOTS[r.bp].helper) w += r.value;
+  for (const l of S.listed) w += Math.min(l.price, l.value);
+  for (const r of S.bench) if (r && !r.supplied) w += [...BOTS[r.bp].slots].reduce((a, s) => a + partPrice(s, r.g[s]), 0);
+  if (S.making) w += partPrice(S.making.p, S.making.g);
+  return w;
+}
+// struggling: can't pay for one robot's parts in cash, and everything you own together is still low
+const struggling = S => S.cash < D.RESCUE.cash && worth(S) < D.RESCUE.worth;
 
 // ---------- what needs attention (warnings on the picture), the real reason each time
 function warnings(S) {
@@ -402,7 +411,12 @@ function warnings(S) {
   if (S.done.some(d => BOTS[d.bp].helper) && S.helpers.length < bays(S)) w.push({ at: 'helperbay', txt: 'A helper is built. Give it a step in Build.', lvl: 2 });
   for (const l of S.listed) if (l.left > 10) w.push({ at: 'market', txt: BOTS[l.bp].name + ' at $' + l.price + ' will sit about ' + Math.round(l.left) + ' days.', lvl: 1 });
   for (const o of S.taken) { const left = (o.dueAt - S.t) / DAY; if (left < 1.5) w.push({ at: 'orders', txt: 'Order due in ' + (left < 1 ? 'under a day' : 'about a day') + ': ' + o.left + ' ' + BOTS[o.bp].name + ' left.', lvl: 2 }); }
-  if (struggling(S)) w.push({ at: 'top', txt: 'Money is low and nothing is on the market.', lvl: 2 });
+  // can't start anything: say why and what gets you out (sell spares, or make the missing part)
+  if (!struggling(S) && S.bench.some(r => !r) && !S.done.length && !S.listed.length) {
+    const cheapest = Math.min(...D.SELLABLE.filter(b => unlocked(S, b)).map(b => missingCost(S, b, {})));
+    if (cheapest > S.cash) w.push({ at: 'top', txt: 'Not enough cash for the parts you’re missing ($' + cheapest + '). Sell spare parts or materials in Supplies' + (S.lv.make ? ', or make the missing parts' : '') + '.', lvl: 2 });
+  }
+  if (struggling(S)) w.push({ at: 'top', txt: 'Money and stock are both low. Watch Orders for a customer who brings parts.', lvl: 2 });
   return w;
 }
 
@@ -428,6 +442,6 @@ function unpack(txt) { const S = JSON.parse(txt); if (!S || S.v !== SAVE_V) thro
 const G = { newGame, tick, day, yearDay, seasonOf, slots, handSpeed, shelfCap, marketCap, bays, quality, partCount, matCount, gradeOK, canMakePart, unlocked, capNow, youBusy,
   value, partPrice, matPrice, stepTime, buyMat, sellMat, buyPart, sellPart, makePart, cancelMaking, matsFor, missing, missingCost, startRobot, buyMissingAndStart, cancelRobot, startStep,
   keepHelper, retrain, sellHelper, scrapDone, helperSpeed, stepName, sellTime, list, setPrice, unlist, takeOrder, dropOrder, deliverDone, rating, handSecs, orderParts,
-  nextCost, upgradeBlock, buyUpgrade, maxList, maxed, moveUp, struggling, warnings, numbers, pack, unpack };
+  nextCost, upgradeBlock, buyUpgrade, maxList, maxed, moveUp, struggling, worth, warnings, numbers, pack, unpack };
 if (typeof module != 'undefined') module.exports = G; else root.G = G;
 })(this);
